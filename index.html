@@ -267,6 +267,12 @@
     }
     body.walking #toast { top: calc(max(14px, env(safe-area-inset-top)) + 48px); }
   }
+  @media (max-width: 600px), (pointer: coarse) {
+    /* WebGL の上で毎フレームぼかすと重いので、スマホではすりガラスをやめる */
+    #pet-card, #hint { -webkit-backdrop-filter: none; backdrop-filter: none; }
+    #pet-card { background: rgba(255, 250, 241, 0.97); }
+    #hint { background: rgba(44, 58, 61, 0.8); }
+  }
   @media (max-height: 560px) {
     #pet-card { transform: scale(.92); transform-origin: top left; }
     #panel { max-height: 76vh; }
@@ -370,6 +376,6 @@
   }, 6000);
 })();
 </script>
-<script type="module" src="./main.js?v=20261219b"></script>
+<script type="module" src="./main.js?v=20261219c"></script>
 </body>
 </html>

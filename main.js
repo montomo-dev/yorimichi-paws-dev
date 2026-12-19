@@ -47,13 +47,14 @@ canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
   if (window.__yorimichiFail) window.__yorimichiFail('グラフィックの接続が切れました。タップで再読み込み');
 });
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const MOBILE_LITE = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, MOBILE_LITE ? 1.5 : 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NeutralToneMapping || THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.02;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = MOBILE_LITE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xdce9ef);
@@ -63,7 +64,7 @@ const hemi = new THREE.HemisphereLight(0xfff6e8, 0x9b826a, 1.15);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0d6, 2.25);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(MOBILE_LITE ? 512 : 1024, MOBILE_LITE ? 512 : 1024);
 sun.shadow.camera.left = -7.5; sun.shadow.camera.right = 7.5;
 sun.shadow.camera.top = 7.5; sun.shadow.camera.bottom = -7.5;
 sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 22;
@@ -91,7 +92,7 @@ function setLoadingHint(text) { if (loadingHint) loadingHint.textContent = text;
 try {
   setLoadingHint('むぎを よびだし中…');
   gltfMugi = await new Promise((resolve, reject) => {
-    loader.load('./assets/mugi.glb?v=20261219b', resolve, (ev) => {
+    loader.load('./assets/mugi.glb?v=20261219c', resolve, (ev) => {
       if (ev && ev.lengthComputable && ev.total > 0) {
         const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
         setLoadingHint(`むぎを よびだし中… ${pct}%`);
@@ -326,33 +327,71 @@ function makeDropletTex() {
 const bubbleTex = makeBubbleTex();
 const dropletTex = makeDropletTex();
 
+// 泡は1つのPoints（1ドローコール）で描く。スマホでのドローコール削減のため。
+const BUBBLE_N = 220;
 const bubblePool = [];
 let bubbleCursor = 0;
-for (let i = 0; i < 220; i++) {
-  const mat = new THREE.SpriteMaterial({ map: bubbleTex, transparent: true, depthWrite: false, opacity: 0 });
-  const sp = new THREE.Sprite(mat);
-  sp.visible = false; sp.renderOrder = 6; scene.add(sp);
-  bubblePool.push({ sp, active: false, age: 0, size: 0.06 });
+const bubblePositions = new Float32Array(BUBBLE_N * 3);
+const bubbleSizes = new Float32Array(BUBBLE_N);
+const bubbleAlphas = new Float32Array(BUBBLE_N);
+for (let i = 0; i < BUBBLE_N; i++) {
+  bubblePositions[i * 3 + 1] = -10;
+  bubblePool.push({ active: false, age: 0, size: 0.06 });
 }
+const bubbleGeo = new THREE.BufferGeometry();
+bubbleGeo.setAttribute('position', new THREE.BufferAttribute(bubblePositions, 3));
+bubbleGeo.setAttribute('aSize', new THREE.BufferAttribute(bubbleSizes, 1));
+bubbleGeo.setAttribute('aAlpha', new THREE.BufferAttribute(bubbleAlphas, 1));
+const bubbleMat = new THREE.ShaderMaterial({
+  uniforms: { uMap: { value: bubbleTex }, uScale: { value: 1000 } },
+  vertexShader: `
+    attribute float aSize;
+    attribute float aAlpha;
+    varying float vAlpha;
+    uniform float uScale;
+    void main() {
+      vAlpha = aAlpha;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = min(420.0, aSize * uScale / max(0.5, -mv.z));
+    }`,
+  fragmentShader: `
+    uniform sampler2D uMap;
+    varying float vAlpha;
+    void main() {
+      vec4 c = texture2D(uMap, gl_PointCoord);
+      float a = c.a * vAlpha;
+      if (a < 0.01) discard;
+      gl_FragColor = vec4(c.rgb, a);
+    }`,
+  transparent: true, depthWrite: false, depthTest: true,
+});
+const bubblePoints = new THREE.Points(bubbleGeo, bubbleMat);
+bubblePoints.frustumCulled = false; bubblePoints.renderOrder = 6; scene.add(bubblePoints);
+let bubblePosDirty = false;
 function spawnBubble(point, size = 0.07) {
-  const b = bubblePool[bubbleCursor];
-  bubbleCursor = (bubbleCursor + 1) % bubblePool.length;
+  const i = bubbleCursor;
+  bubbleCursor = (bubbleCursor + 1) % BUBBLE_N;
+  const b = bubblePool[i];
   b.active = true; b.age = 0; b.size = size;
-  b.sp.position.set(
-    point.x + (Math.random() - 0.5) * 0.08,
-    point.y + (Math.random() - 0.5) * 0.08 + 0.014,
-    point.z + (Math.random() - 0.5) * 0.08,
-  );
-  b.sp.scale.setScalar(0.01);
-  b.sp.material.opacity = 0;
-  b.sp.visible = true;
+  bubblePositions[i * 3] = point.x + (Math.random() - 0.5) * 0.08;
+  bubblePositions[i * 3 + 1] = point.y + (Math.random() - 0.5) * 0.08 + 0.014;
+  bubblePositions[i * 3 + 2] = point.z + (Math.random() - 0.5) * 0.08;
+  bubbleSizes[i] = 0.001; bubbleAlphas[i] = 0;
+  bubblePosDirty = true;
 }
 function hideAllBubbles() {
-  for (const b of bubblePool) { b.active = false; b.sp.visible = false; b.sp.material.opacity = 0; }
+  for (let i = 0; i < BUBBLE_N; i++) { bubblePool[i].active = false; bubbleAlphas[i] = 0; bubbleSizes[i] = 0.001; }
+  bubbleGeo.attributes.aAlpha.needsUpdate = true;
+  bubbleGeo.attributes.aSize.needsUpdate = true;
 }
 function updateBubbles(dt) {
-  for (const b of bubblePool) {
+  if (bubbleGeo) bubbleMat.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5));
+  let any = false;
+  for (let i = 0; i < BUBBLE_N; i++) {
+    const b = bubblePool[i];
     if (!b.active) continue;
+    any = true;
     b.age += dt;
     const grow = Math.min(1, b.age / 0.14);
     let op = 0.95 * grow;
@@ -361,12 +400,16 @@ function updateBubbles(dt) {
       const k = clamp(shower.rinseT / 2.1, 0, 1);
       op *= (1 - k);
       sc *= 1 + 0.5 * k;
-      if (k >= 1 || op <= 0.01) { b.active = false; b.sp.visible = false; continue; }
+      if (k >= 1 || op <= 0.01) { b.active = false; bubbleAlphas[i] = 0; bubbleSizes[i] = 0.001; continue; }
     } else if (shower.phase !== 'scrub' && shower.phase !== 'ready') {
-      b.active = false; b.sp.visible = false; continue;
+      b.active = false; bubbleAlphas[i] = 0; bubbleSizes[i] = 0.001; continue;
     }
-    b.sp.material.opacity = op;
-    b.sp.scale.setScalar(sc);
+    bubbleAlphas[i] = op; bubbleSizes[i] = sc;
+  }
+  if (any || bubblePosDirty) {
+    if (bubblePosDirty) { bubbleGeo.attributes.position.needsUpdate = true; bubblePosDirty = false; }
+    bubbleGeo.attributes.aAlpha.needsUpdate = true;
+    bubbleGeo.attributes.aSize.needsUpdate = true;
   }
 }
 
@@ -1535,7 +1578,7 @@ function applyPose(dt, t) {
 
 // ---------- 猫のささやかな動き ----------
 function applyCat(t) {
-  if (!cat) return;
+  if (!cat || !cat.visible) return;
   const br = Math.sin(t * 1.6);
   catModel.position.y = catBaseY + br * 0.004;
   catModel.scale.setScalar(0.84 * (1 + br * 0.008));
@@ -1548,14 +1591,16 @@ const hud = {
   mood: $('mood-fill'), hunger: $('hunger-fill'), bond: $('bond-fill'),
   status: $('status-chip'), moodVal: $('mood-val'), hungerVal: $('hunger-val'), bondVal: $('bond-val'),
 };
-let hudT = 0;
+let hudPct = { mood: -1, hunger: -1, bond: -1 };
+let hudTextAt = 0;
 function syncHud(force = false) {
-  hud.mood.style.width = `${Math.round(state.mood * 100)}%`;
-  hud.hunger.style.width = `${Math.round(state.hunger * 100)}%`;
-  hud.bond.style.width = `${Math.round(state.bond * 100)}%`;
-  hudT -= 1;
-  if (force || hudT <= 0) {
-    hudT = 10;
+  const mp = Math.round(state.mood * 100), hp = Math.round(state.hunger * 100), bp = Math.round(state.bond * 100);
+  if (force || mp !== hudPct.mood) { hudPct.mood = mp; hud.mood.style.width = `${mp}%`; }
+  if (force || hp !== hudPct.hunger) { hudPct.hunger = hp; hud.hunger.style.width = `${hp}%`; }
+  if (force || bp !== hudPct.bond) { hudPct.bond = bp; hud.bond.style.width = `${bp}%`; }
+  const now = performance.now();
+  if (force || now - hudTextAt > 350) {
+    hudTextAt = now;
     hud.status.textContent = state.mode === 'walk' ? 'おさんぽ中' : hueLabel(state.mood);
     hud.moodVal.textContent = moodLabel(state.mood);
     hud.hungerVal.textContent = state.hunger > 0.7 ? 'まんぷく' : state.hunger > 0.35 ? 'ふつう' : 'ぺこぺこ';
@@ -1797,7 +1842,7 @@ function frame(now) {
   applyCat(t);
   updateParticles(dt);
   room.tick(t);
-  syncHud(now - hudT > 1000);
+  syncHud(false);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
