@@ -91,7 +91,7 @@ function setLoadingHint(text) { if (loadingHint) loadingHint.textContent = text;
 try {
   setLoadingHint('むぎを よびだし中…');
   gltfMugi = await new Promise((resolve, reject) => {
-    loader.load('./assets/mugi.glb', resolve, (ev) => {
+    loader.load('./assets/mugi.glb?v=20261219b', resolve, (ev) => {
       if (ev && ev.lengthComputable && ev.total > 0) {
         const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
         setLoadingHint(`むぎを よびだし中… ${pct}%`);
@@ -1599,7 +1599,8 @@ function shareTextFor(kind) {
 }
 function buildShareUrl(kind = 'photo') {
   const text = shareTextFor(kind);
-  const url = location.href.split('#')[0];
+  let url = location.origin + location.pathname;
+  if (url.endsWith('/index.html')) url = url.slice(0, -10);
   return `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`;
 }
 function shareToX(kind = 'photo') {
