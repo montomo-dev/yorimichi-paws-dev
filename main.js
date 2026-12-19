@@ -92,7 +92,7 @@ function setLoadingHint(text) { if (loadingHint) loadingHint.textContent = text;
 try {
   setLoadingHint('むぎを よびだし中…');
   gltfMugi = await new Promise((resolve, reject) => {
-    loader.load('./assets/mugi.glb?v=20261219c', resolve, (ev) => {
+    loader.load('./assets/mugi.glb?v=20261219d', resolve, (ev) => {
       if (ev && ev.lengthComputable && ev.total > 0) {
         const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
         setLoadingHint(`むぎを よびだし中… ${pct}%`);
@@ -579,11 +579,23 @@ function updateWaterDrops(dt) {
   waterGeo.attributes.position.needsUpdate = true;
 }
 
+const SHOWER_ART = {
+  'btn-rinse': 'btn-rinse',
+  'btn-shower-photo': 'btn-photo-take',
+  'btn-shower-share': 'btn-x-share',
+  'btn-shower-done': 'btn-done',
+};
 function setShowerBar(title, sub, buttons, fillPct) {
   $('shower-title').textContent = title;
   $('shower-sub').textContent = sub;
   if (typeof fillPct === 'number') $('shower-fill').style.width = `${Math.round(fillPct * 100)}%`;
-  $('shower-buttons').innerHTML = buttons.map((b) => `<button class="pill ${b.cls || ''}" id="${b.id}" ${b.disabled ? 'disabled' : ''}>${b.label}</button>`).join('');
+  const wrap = $('shower-buttons');
+  wrap.classList.toggle('two-col', buttons.length >= 4);
+  wrap.innerHTML = buttons.map((b) => {
+    const art = SHOWER_ART[b.id];
+    if (art) return `<button class="art-act" id="${b.id}" type="button" aria-label="${b.label}" ${b.disabled ? 'disabled' : ''}><img src="./assets/ui/${art}.png" alt="" draggable="false"></button>`;
+    return `<button class="pill ${b.cls || ''}" type="button" id="${b.id}" ${b.disabled ? 'disabled' : ''}>${b.label}</button>`;
+  }).join('');
 }
 function updateShowerProgress() {
   if (shower.phase !== 'scrub' && shower.phase !== 'ready') return;
@@ -1705,9 +1717,9 @@ function openPanel(name) {
     html = `${roomPhoto?.url ? `<img class="photo-preview" src="${roomPhoto.url}" alt="むぎの写真">` : ''}
       <p class="panel-note">いい 一枚が とれたよ。</p>
       <div class="panel-actions">
+        <button class="art-act" id="btn-photo-share" type="button" aria-label="Xで共有"><img src="./assets/ui/btn-x-share.png" alt="" draggable="false"></button>
         ${roomPhoto?.url ? `<a class="pill" id="btn-save-photo" href="${roomPhoto.url}" download="${roomPhoto.name}">画像を保存</a>` : ''}
-        <button class="pill primary" id="btn-photo-share">Xで共有</button>
-        <button class="pill" id="btn-photo-close">とじる</button>
+        <button class="pill" id="btn-photo-close" type="button">とじる</button>
       </div>`;
   }
   body.innerHTML = html;
