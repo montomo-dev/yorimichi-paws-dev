@@ -343,6 +343,33 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="flash" aria-hidden="true"></div>
 
+<script>
+(function () {
+  var hint = document.getElementById('hint');
+  function fail(msg) {
+    if (!hint) return;
+    hint.textContent = 'エラー: ' + msg + '（タップで再よみこみ）';
+    hint.style.background = 'rgba(160, 45, 45, 0.92)';
+    hint.style.pointerEvents = 'auto';
+    hint.style.cursor = 'pointer';
+    hint.onclick = function () { location.reload(); };
+    document.documentElement.dataset.error = String(msg);
+  }
+  window.__yorimichiFail = fail;
+  window.addEventListener('error', function (e) {
+    if (!window.__yorimichi || !window.__yorimichi.ready) fail(e.message || 'スクリプトをよみこめませんでした');
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    if (!window.__yorimichi || !window.__yorimichi.ready) fail((e.reason && e.reason.message) || 'よみこみに失敗しました');
+  });
+  if (hint) hint.textContent = 'よみこみ中…';
+  setTimeout(function () {
+    if (!window.__yorimichi || !window.__yorimichi.ready) {
+      if (!document.documentElement.dataset.error && hint) hint.textContent = 'じゅんび中… もうすこし まってね';
+    }
+  }, 6000);
+})();
+</script>
 <script type="module" src="./main.js"></script>
 </body>
 </html>

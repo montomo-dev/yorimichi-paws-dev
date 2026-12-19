@@ -43,6 +43,10 @@ const $ = (id) => document.getElementById(id);
 
 // ---------- 描画セットアップ ----------
 const canvas = $('c');
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  if (window.__yorimichiFail) window.__yorimichiFail('グラフィックの接続が切れました。タップで再読み込み');
+});
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -80,15 +84,28 @@ scene.add(walk.group);
 
 // ---------- モデル読み込み ----------
 const loader = new GLTFLoader();
-let gltfMugi, gltfKinako;
+let gltfMugi;
+const gltfKinako = { scene: new THREE.Group() }; // 猫は今日の版では非表示のため読み込まない
+const loadingHint = $('hint');
+function setLoadingHint(text) { if (loadingHint) loadingHint.textContent = text; }
 try {
-  [gltfMugi, gltfKinako] = await Promise.all([
-    loader.loadAsync('./assets/mugi.glb'),
-    loader.loadAsync('./assets/kinako.glb'),
-  ]);
+  setLoadingHint('むぎを よびだし中…');
+  gltfMugi = await new Promise((resolve, reject) => {
+    loader.load('./assets/mugi.glb', resolve, (ev) => {
+      if (ev && ev.lengthComputable && ev.total > 0) {
+        const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
+        setLoadingHint(`むぎを よびだし中… ${pct}%`);
+      }
+    }, reject);
+  });
 } catch (err) {
-  const hint = $('hint');
-  if (hint) hint.textContent = 'モデルを読み込めませんでした。ローカルHTTPサーバーで開いてください。';
+  setLoadingHint('むぎを よびだせませんでした。通信をたしかめて、タップで再よみこみ。');
+  if (loadingHint) {
+    loadingHint.style.background = 'rgba(160, 45, 45, 0.92)';
+    loadingHint.style.pointerEvents = 'auto';
+    loadingHint.onclick = () => location.reload();
+  }
+  if (window.__yorimichiFail) window.__yorimichiFail((err && err.message) || 'モデルよみこみエラー');
   throw err;
 }
 
@@ -1790,6 +1807,7 @@ updateCamera(0.016, true);
 syncHud(true);
 requestAnimationFrame((t) => { last = t; frame(t); });
 
+if (loadingHint) loadingHint.textContent = 'ワンちゃんを ゆっくり なでてみて（ドラッグで 見わたせるよ）';
 // 検証用フック（ブラウザ試験から読む）
 window.__yorimichi = {
   state, camera, renderer, scene, headPivot, ears, eyes: eyelids.map((e) => ({ lid: e.bone, baseY: 1 })),
